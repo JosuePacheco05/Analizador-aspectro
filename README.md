@@ -1,75 +1,114 @@
 # Analizador de espectro de audio de 8 bandas
 
-Un ESP32 escucha el sonido con un micrófono, lo separa en **8 bandas de frecuencia** con un banco de **filtros digitales IIR de cuarto orden** y muestra la intensidad de cada banda como una barra en una matriz LED de 8 × 8, todo en tiempo real.
+Un ESP32 muestrea un micrófono a 8 kHz, separa el audio en 8 bandas con filtros IIR de cuarto orden y muestra el nivel de cada banda como una barra en una matriz LED de 8 × 8. Un visor en Python grafica en la PC lo que calcula la placa.
 
-Proyecto de Procesamiento Digital de Señales, Ingeniería Mecatrónica, IPN UPIIH.
+Proyecto de Procesador Digital de Señales, Ingeniería Mecatrónica, IPN UPIIH. Proyecto individual.
 
 <p align="center">
   <img src="docs/fotos/voz_grave.jpg" width="56%" alt="La matriz LED mostrando las barras de una voz grave"/>
   <img src="docs/fotos/circuito.jpg" width="24%" alt="Circuito armado en protoboard: ESP32, micrófono, matriz y generador de tonos"/>
 </p>
 
-## Cadena de procesamiento
-
 ```
-micrófono MAX9814 → ADC 12 bits a 8 kHz → quitar DC → 8 filtros IIR (4.º orden) → RMS por banda → dB → ganancia automática → matriz 8 × 8
+MAX9814 → ADC 12 bits a 8 kHz → quitar DC → 8 filtros IIR (2 biquads c/u) → RMS por banda → dB → ganancia automática → matriz 8 × 8
 ```
 
-- **Muestreo uniforme a 8 kHz** (Nyquist en 4 kHz): cada muestra se toma exactamente 125 µs después de la anterior; el instante objetivo se incrementa en lugar de reiniciarse, así el error no se acumula. La frecuencia real se mide en cada bloque.
-- **Bloques de 256 muestras** (32 ms, unos 31 cuadros por segundo) para calcular el valor RMS de cada banda.
-- **Escala en dB con ganancia automática:** las 8 filas cubren 30 dB por debajo del pico reciente, con un umbral para que el ruido de fondo no encienda LEDs en silencio. Las barras caen suavemente y un punto marca el pico.
+## Requisitos
 
-## Banco de filtros
+**Hardware**
 
-Cada filtro de cuarto orden son **dos biquads en cascada**, diseñados con la transformada bilineal y ejecutados en forma directa II transpuesta:
+- ESP32 DevKit de 38 pines (ESP-WROOM-32)
+- Micrófono MAX9814 (salida analógica con control automático de ganancia)
+- Matriz LED roja 8 × 8 1088BS (ánodo común en filas) y sus resistencias
+- Para el generador de tonos de prueba: bocina, transistor NPN con 1 kΩ en la base y potenciómetro
 
-```
-y[n] = b0·x[n] + b1·x[n−1] + b2·x[n−2] − a1·y[n−1] − a2·y[n−2]
-```
+**Software**
+
+- VS Code con la extensión **PlatformIO IDE** (el `platformio.ini` fija `espressif32@6.9.0`; no hay bibliotecas externas)
+- Para el visor: Python 3 con `pyserial`, `numpy` y `matplotlib`
+  ```
+  pip install pyserial numpy matplotlib
+  ```
+- Para graficar la respuesta de los filtros sin la placa: además `scipy`
+
+## Conexiones
+
+| Señal | GPIO del ESP32 |
+|---|---|
+| Salida del MAX9814 | 34 (ADC1, solo entrada) |
+| Filas de la matriz, de arriba hacia abajo | 23, 22, 21, 19, 18, 5, 17, 16 |
+| Columnas de la matriz, de izquierda a derecha | 32, 33, 25, 26, 27, 14, 13, 4 |
+| Bocina (base del transistor) | 15 |
+| Cursor del potenciómetro | 35 (ADC1, solo entrada) |
+
+Los pines de la matriz 1088BS que van a cada fila y columna están en el comentario de `src/main.cpp`.
+
+## Cómo correrlo
+
+1. Abre esta carpeta en VS Code; PlatformIO detecta el proyecto solo.
+2. Conecta el ESP32 y presiona **Upload** (o `pio run -t upload` en la terminal de PlatformIO).
+3. Habla o pon música cerca del micrófono: las barras deben moverse. Con la perilla del potenciómetro la bocina barre tonos de 100 Hz a 4 kHz y la barra encendida se recorre de banda en banda.
+4. Para el visor, cierra el monitor serie y corre:
+   ```
+   python herramientas/visor_pc.py          (busca el puerto solo)
+   python herramientas/visor_pc.py COM5     (o indica el puerto)
+   ```
+   Muestra la señal en el tiempo, su FFT con las 8 bandas marcadas, la respuesta de los filtros calculada con los coeficientes que manda la placa y el nivel de cada banda.
+
+Para ver la respuesta de los filtros sin hardware: `python herramientas/respuesta_filtros.py`.
+
+## Configuración
+
+Al inicio de `src/main.cpp`:
+
+| Opción | Para qué |
+|---|---|
+| `MODO_PC` | 1 = manda datos al visor a 921600 baudios |
+| `DEBUG_SERIAL` | 1 = imprime los niveles en texto (solo con `MODO_PC 0`) |
+| `FILAS_SON_ANODO` | 1 para la 1088BS; si no enciende nada, prueba con 0 |
+| `GENERADOR_TONOS` | 1 = bocina y potenciómetro activos |
+| `RANGO_DB`, `PICO_MIN_DB` | Rango de las 8 filas y nivel mínimo para que el ruido no encienda LEDs |
+| `BANDAS[]` | Tipo, frecuencia, Q de cada etapa y ganancia de cada banda |
+
+## Bandas
 
 | Banda | Tipo | Frecuencia | Diseño |
 |---|---|---|---|
-| B1 | Pasa bajas | < 150 Hz | Butterworth (Q = 0.5412 y 1.3066) |
-| B2 a B7 | Pasa banda | 200, 320, 530, 870, 1400, 2300 Hz | 2 etapas con Q = 1.4 |
-| B8 | Pasa altas | > 2.9 kHz | Butterworth (Q = 0.5412 y 1.3066) |
-
-Las frecuencias centrales están espaciadas de forma logarítmica (razón ≈ 1.64). Con Q = 1.4 las bandas vecinas se cruzan cerca de −3.6 dB y cada banda atenúa unos 10 dB a su vecina y 22 dB a la siguiente. Las bandas agudas tienen una pequeña ganancia extra porque la música y la voz tienen menos energía ahí.
+| B1 | Pasa bajas | < 150 Hz | Butterworth de 4.º orden (Q = 0.5412 y 1.3066) |
+| B2 a B7 | Pasa banda | 200, 320, 530, 870, 1400, 2300 Hz | 2 etapas iguales con Q = 1.4 |
+| B8 | Pasa altas | > 2.9 kHz | Butterworth de 4.º orden |
 
 <p align="center">
   <img src="herramientas/respuesta_filtros.png" width="80%" alt="Respuesta en frecuencia de los 8 filtros"/>
 </p>
 
-## Visor en la PC
+## Protocolo con el visor
 
-[`herramientas/visor_pc.py`](herramientas/visor_pc.py) recibe por USB lo que calcula el ESP32 y lo grafica en vivo: la señal en el tiempo, su espectro con FFT y las 8 bandas marcadas, la respuesta de los filtros calculada con los coeficientes que manda la propia placa, y el nivel de cada banda igual que en la matriz.
+Texto, una línea por mensaje, a 921600 baudios:
 
-<p align="center">
-  <img src="docs/fotos/visor_tono.png" width="80%" alt="Visor en la PC con un tono de prueba: señal, espectro, respuesta de los filtros y nivel por banda"/>
-</p>
+```
+B,fs,banda,etapa,tipo,f0,Q,b0,b1,b2,a1,a2   coeficientes de cada biquad (cada ~5 s o al recibir 'i')
+L,fsReal,tono,piso,dB1..dB8,h1..h8          niveles de cada bloque (~31 por segundo)
+S,x0,x1,...,x255                            un bloque de muestras para la señal y la FFT (~10 por segundo)
+```
 
-## Hardware
+## Si algo no funciona
 
-| Parte | Componente |
-|---|---|
-| Control | ESP32 DevKit (ESP-WROOM-32) |
-| Micrófono | MAX9814 con control automático de ganancia, al GPIO34 |
-| Pantalla | Matriz LED 8 × 8 1088BS, multiplexada por columnas |
-| Generador de prueba | Bocina con transistor (GPIO15) y potenciómetro (GPIO35) para barrer tonos de 100 Hz a 4 kHz |
+- **`No pude abrir COM5`:** el monitor serie de PlatformIO sigue abierto; solo un programa puede usar el puerto.
+- **`matplotlib no puede abrir ventanas`:** instala `pip install PyQt5` y vuelve a correr el visor.
+- **La matriz no enciende o sale invertida:** cambia `FILAS_SON_ANODO`.
+- **Todas las barras encendidas en silencio:** sube `PICO_MIN_DB`.
 
-La matriz se refresca con un temporizador de hardware (`esp_timer`) cada 1 ms, una columna a la vez: 125 cuadros por segundo sin parpadeo e independiente del procesamiento de audio.
+## Estructura
 
-<p align="center">
-  <img src="docs/fotos/generador.jpg" width="30%" alt="Probando con el generador de tonos"/>
-</p>
-
-## Cómo compilarlo
-
-1. VS Code con la extensión **PlatformIO IDE**.
-2. Abre esta carpeta, conecta el ESP32 y sube el programa (no necesita bibliotecas externas).
-3. Para el visor: `pip install pyserial numpy matplotlib` y `python herramientas/visor_pc.py` (cierra antes el monitor serie).
-
-Las opciones están al inicio de [`src/main.cpp`](src/main.cpp): `MODO_PC` para el visor, `GENERADOR_TONOS` para la bocina de prueba y los pines de la matriz.
+```
+src/main.cpp                       muestreo, filtros, matriz, generador de tonos y envío al visor
+platformio.ini                     placa y plataforma de PlatformIO
+herramientas/visor_pc.py           visor en tiempo real en la PC
+herramientas/respuesta_filtros.py  respuesta en frecuencia de las 8 bandas (scipy)
+docs/                              fotos y reporte técnico
+```
 
 ## Documentación
 
-El [reporte técnico](docs/reporte_analizador_espectro.pdf) explica el muestreo, el diseño de los filtros (polos y ceros, respuesta al impulso, comparación de orden 2 contra orden 4), la implementación y las pruebas con tonos, voz y música.
+El [reporte técnico](docs/reporte_analizador_espectro.pdf) explica el muestreo, el diseño de los filtros (polos y ceros, respuesta al impulso, orden 2 contra orden 4) y las pruebas con tonos, voz y música.
