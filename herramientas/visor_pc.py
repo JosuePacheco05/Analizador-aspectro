@@ -1,6 +1,5 @@
 """
-VISOR EN TIEMPO REAL DEL ANALIZADOR DE ESPECTRO (ESP32 -> PC)
-==============================================================
+Visor en tiempo real del analizador de espectro (ESP32 -> PC).
 Muestra en vivo lo que calcula la ESP32:
   1. La señal del micrófono en el tiempo (un bloque de 256 muestras).
   2. Su espectro (FFT) con las 8 bandas marcadas.
@@ -12,7 +11,7 @@ Instalar una vez:   pip install pyserial numpy matplotlib
 Uso:                python visor_pc.py          (busca el puerto solo)
                     python visor_pc.py COM5     (puerto específico)
 
-IMPORTANTE: cierra el monitor serial de PlatformIO antes de abrir el visor
+Hay que cerrar el monitor serial de PlatformIO antes de abrir el visor
 (solo un programa puede usar el puerto a la vez).
 """
 import sys
@@ -22,7 +21,7 @@ import serial
 import serial.tools.list_ports
 import matplotlib
 
-# ---- Elegir un "backend" que SÍ abra ventanas (en Windows a veces cae en uno que no)
+# Elegir un "backend" que SÍ abra ventanas (en Windows a veces cae en uno que no)
 BACKEND = None
 for _b in ("TkAgg", "QtAgg", "Qt5Agg"):
     try:
@@ -46,7 +45,7 @@ NOMBRE_TIPO = {0: "PB", 1: "PBd", 2: "PA"}
 COLORES = plt.cm.viridis(np.linspace(0.05, 0.9, 8))
 
 
-# ------------------------------------------------------------------ puerto
+# puerto
 def buscar_puerto():
     for p in serial.tools.list_ports.comports():
         d = f"{p.description} {p.hwid}".upper()
@@ -73,7 +72,7 @@ time.sleep(0.5)
 ser.reset_input_buffer()
 ser.write(b"i")                 # Pide los coeficientes de los filtros
 
-# ------------------------------------------------------------------ estado
+# estado
 coef = {}                       # (banda, etapa) -> (tipo, f0, Q, b, a)
 fs = 8000.0                     # Se reemplaza por la fs que manda la ESP32
 fs_real, tono, piso = 0.0, 0.0, 0.0
@@ -142,7 +141,7 @@ def bordes_bandas():
     return bordes
 
 
-# ------------------------------------------------------------------ figura
+# figura
 plt.rcParams.update({"font.size": 9})
 fig, ((ax_t, ax_f), (ax_h, ax_b)) = plt.subplots(2, 2, figsize=(13, 8))
 fig.canvas.manager.set_window_title("Analizador de espectro - visor en tiempo real")

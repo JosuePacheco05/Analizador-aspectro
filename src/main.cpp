@@ -1,30 +1,21 @@
 /*
-  ===========================================================================
-   ANALIZADOR DE ESPECTRO DE AUDIO DE 8 BANDAS
-   Materia: Procesador Digital de Señales
-   Autor:   Josué Pacheco
-  ---------------------------------------------------------------------------
-   Hardware:
-     - ESP32 DevKit (ESP-WROOM-32, 38 pines)
-     - Matriz LED 8x8 roja 1088BS (ánodo común en filas)
-     - Micrófono analógico MAX9814 (OUT -> GPIO34)
-     - Generador de tonos de prueba: bocina en GPIO15 (con transistor)
-       y potenciómetro en GPIO35 para variar la frecuencia
-   Procesamiento (tiempo real):
-     ADC (fs = 8 kHz) -> quitar DC -> 8 filtros IIR de 4º orden
-       (1 pasa bajas, 6 pasa banda, 1 pasa altas) -> RMS por banda
-       -> dB -> ganancia automática -> barras en la matriz
-   Cada filtro de 4º orden son 2 biquads en cascada. Cada biquad usa
-   su ecuación en diferencias:
-     y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] - a2*y[n-2]
-   (forma directa II transpuesta).
-  ===========================================================================
+  Analizador de espectro de audio de 8 bandas (materia: Procesador Digital de Señales)
+  Josué Pacheco
+
+  ESP32 DevKit de 38 pines, matriz LED 8x8 1088BS (filas = ánodo), micrófono
+  MAX9814 en GPIO34. Para probar sin música: bocina en GPIO15 (con transistor)
+  y un potenciómetro en GPIO35 que cambia la frecuencia del tono.
+
+  Cadena: ADC a 8 kHz -> quito DC -> 8 filtros IIR de 4º orden (pasa bajas,
+  6 pasa banda, pasa altas) -> RMS por banda -> dB -> ganancia automática -> matriz.
+  Cada filtro son 2 biquads en cascada, en forma directa II transpuesta:
+    y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] - a2*y[n-2]
 */
 #include <Arduino.h>
 #include <math.h>
 #include "esp_timer.h"
 
-// ============================ CONFIGURACIÓN ================================
+// Configuración
 #define MODO_PC          1   // 1 = envía datos al visor de PC (herramientas/visor_pc.py) en tiempo real
 #define DEBUG_SERIAL     0   // 1 = imprime niveles en texto (solo si MODO_PC = 0)
 #define FILAS_SON_ANODO  1   // 1088BS: filas = ánodo (+). Si nada enciende, prueba con 0.
@@ -56,7 +47,7 @@ const uint8_t PIN_FILA[8] = {23, 22, 21, 19, 18, 5, 17, 16};
 // Columnas de IZQUIERDA a DERECHA (pines de la matriz: 13, 3, 4, 10, 6, 11, 15, 16)
 const uint8_t PIN_COL[8]  = {32, 33, 25, 26, 27, 14, 13, 4};
 
-// ============================ BANCO DE FILTROS =============================
+// Banco de filtros
 enum TipoFiltro { PASA_BAJAS, PASA_BANDA, PASA_ALTAS };
 
 struct DisenoBanda {
@@ -115,7 +106,7 @@ struct Biquad {
 
 Biquad filtro[8][2];   // 8 bandas x 2 etapas en cascada (4º orden)
 
-// ============================ MATRIZ LED ===================================
+// Matriz led
 // pantalla[c] = bits de la columna c (bit 0 = fila de arriba, bit 7 = abajo)
 volatile uint8_t pantalla[8] = {0};
 
@@ -149,7 +140,7 @@ void iniciarMatriz() {
   esp_timer_start_periodic(timer, 1000);  // 1000 us por columna
 }
 
-// ============================ GENERADOR DE TONOS ===========================
+// Generador de tonos
 // La ESP32 saca una onda cuadrada por PWM (LEDC). Una onda cuadrada contiene
 // la fundamental f y sus armónicos impares (3f, 5f, 7f...) -> serie de Fourier.
 float potSuave = 0;      // Lectura filtrada del potenciómetro
@@ -181,7 +172,7 @@ void actualizarTono() {
   }
 }
 
-// ============================ ESTADO =======================================
+// Estado
 float dc = 2048.0f;             // Nivel de DC (offset del micrófono)
 float nivel[8] = {0};           // Altura mostrada (0..8, con decimales)
 float pico[8]  = {0};           // Punto de pico
@@ -192,7 +183,7 @@ float rmsBanda[8] = {0};
 float dbBanda[8]  = {0};           // Nivel de cada banda en dB (para el visor)
 int16_t bloqueAudio[N_BLOQUE];      // Último bloque de audio sin DC (para el visor)
 
-// ============================ SETUP ========================================
+// Setup
 void setup() {
   Serial.setTxBufferSize(8192);       // Buffer grande: enviar datos no frena el muestreo
   Serial.begin(921600);
@@ -229,7 +220,7 @@ void setup() {
 #endif
 }
 
-// ============================ PROCESAMIENTO ================================
+// Procesamiento
 void adquirirYFiltrar() {
   float suma2[8] = {0};
   uint32_t t0 = micros();
@@ -293,7 +284,7 @@ void actualizarBarras() {
   }
 }
 
-// ============================ VISOR DE PC ==================================
+// Visor de pc
 // Protocolo de texto (una línea por mensaje):
 //   B,fs,banda,etapa,tipo,f0,Q,b0,b1,b2,a1,a2  -> coeficientes reales de cada biquad
 //   L,fsReal,tono,piso,dB1..dB8,h1..h8        -> niveles de cada bloque (~31 por segundo)
@@ -346,7 +337,7 @@ void imprimirDebug() {
 #endif
 }
 
-// ============================ LOOP =========================================
+// Loop
 void loop() {
   adquirirYFiltrar();
   actualizarBarras();
