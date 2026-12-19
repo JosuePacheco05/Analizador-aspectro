@@ -9,10 +9,7 @@ Proyecto de Procesador Digital de Señales, Ingeniería Mecatrónica, IPN UPIIH.
   <img src="docs/fotos/circuito.jpg" width="24%" alt="Circuito armado en protoboard: ESP32, micrófono, matriz y generador de tonos"/>
 </p>
 
-<p align="center">
-  <a href="docs/video.mp4"><img src="docs/video_portada.jpg" width="35%" alt="Analizador de espectro con la matriz LED"/></a>
-  <br><sub>▶ Video en funcionamiento</sub>
-</p>
+https://github.com/user-attachments/assets/10a2dae4-f8c7-4886-a510-6f0fe7b7c94b
 
 ```
 MAX9814 → ADC 12 bits a 8 kHz → quitar DC → 8 filtros IIR (2 biquads c/u) → RMS por banda → dB → ganancia automática → matriz 8 × 8
